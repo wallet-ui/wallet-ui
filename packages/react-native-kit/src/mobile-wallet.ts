@@ -9,6 +9,7 @@ import {
     getBase58Decoder,
     GetLatestBlockhashApi,
     pipe,
+    Rpc,
     setTransactionMessageFeePayerSigner,
     setTransactionMessageLifetimeUsingBlockhash,
     signAndSendTransactionMessageWithSigners,
@@ -59,7 +60,7 @@ export type ClientWithMobileWallet = ClientWithSubscribeToPayer & {
 const decoder = getBase58Decoder();
 
 export function mobileWallet(config: MobileWalletConfig) {
-    return <T extends ClientWithRpc<GetLatestBlockhashApi & SimulateTransactionApi>>(client: T) => {
+    return <T extends ClientWithRpc<GetLatestBlockhashApi>>(client: T) => {
         if (!client.rpc) {
             throw new Error('An RPC instance is required on the client before using the mobile wallet plugin.');
         }
@@ -67,7 +68,11 @@ export function mobileWallet(config: MobileWalletConfig) {
         const shouldEstimateResourceLimits = config.estimateResourceLimits ?? true;
         const getComputeUnitLimitFromEstimate =
             config.getComputeUnitLimitFromEstimate ?? defaultGetComputeUnitLimitFromEstimate;
-        const estimateResourceLimits = estimateResourceLimitsFactory({ rpc: client.rpc });
+        // Estimation simulates through `client.rpc`. Every Solana RPC serves `simulateTransaction`, so this is not
+        // part of the plugin's type requirement; a client typed with a narrower RPC API keeps working.
+        const estimateResourceLimits = estimateResourceLimitsFactory({
+            rpc: client.rpc as unknown as Rpc<SimulateTransactionApi>,
+        });
         const estimateAndSetResourceLimits = estimateAndSetResourceLimitsFactory(
             async (transactionMessage, estimateConfig) => {
                 const estimate = await estimateResourceLimits(transactionMessage, estimateConfig);

@@ -1,6 +1,7 @@
 import {
     Address,
     appendTransactionMessageInstructions,
+    TransactionMessage,
     createTransactionMessage,
     estimateAndSetResourceLimitsFactory,
     estimateResourceLimitsFactory,
@@ -140,17 +141,27 @@ export function useMobileWallet<TClient extends BaseClient = Client>() {
 
             const signer = getTransactionSigner(selectedAccount.address, minContextSlot);
 
+            // Applied before estimation so the simulation reflects them, and again after it: Kit treats the maximum
+            // compute unit limit and the provisory placeholder as "not set" and would otherwise replace them.
+            const applyExplicitResourceLimits = <TMessage extends TransactionMessage>(tx: TMessage): TMessage =>
+                pipe(
+                    tx,
+                    tx =>
+                        computeUnitLimit === undefined
+                            ? tx
+                            : setTransactionMessageComputeUnitLimit(computeUnitLimit, tx),
+                    tx =>
+                        loadedAccountsDataSizeLimit === undefined
+                            ? tx
+                            : setTransactionMessageLoadedAccountsDataSizeLimit(loadedAccountsDataSizeLimit, tx),
+                );
+
             let transactionMessage = pipe(
                 createTransactionMessage({ version }),
                 tx => appendTransactionMessageInstructions(instructions, tx),
                 tx => setTransactionMessageFeePayerSigner(signer, tx),
                 tx => setTransactionMessageLifetimeUsingBlockhash(latestBlockhash, tx),
-                tx =>
-                    computeUnitLimit === undefined ? tx : setTransactionMessageComputeUnitLimit(computeUnitLimit, tx),
-                tx =>
-                    loadedAccountsDataSizeLimit === undefined
-                        ? tx
-                        : setTransactionMessageLoadedAccountsDataSizeLimit(loadedAccountsDataSizeLimit, tx),
+                applyExplicitResourceLimits,
             );
 
             // A version 1 transaction is budgeted zero compute units unless it carries a compute unit limit, so
@@ -160,10 +171,11 @@ export function useMobileWallet<TClient extends BaseClient = Client>() {
                 (version === 1 && (computeUnitLimit === undefined || loadedAccountsDataSizeLimit === undefined));
             if (estimateResourceLimits) {
                 const estimate = estimateResourceLimitsFactory({ rpc: ctx.client.rpc });
-                transactionMessage = await estimateAndSetResourceLimitsFactory(async (message, config) => {
+                const estimated = await estimateAndSetResourceLimitsFactory(async (message, config) => {
                     const limits = await estimate(message, config);
                     return { ...limits, computeUnitLimit: getComputeUnitLimitFromEstimate(limits.computeUnitLimit) };
                 })(transactionMessage);
+                transactionMessage = applyExplicitResourceLimits(estimated);
             }
 
             const signatureBytes = await signAndSendTransactionMessageWithSigners(transactionMessage);

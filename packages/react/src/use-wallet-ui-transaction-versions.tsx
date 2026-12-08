@@ -5,7 +5,7 @@ import {
     type SolanaSignTransactionFeature,
     type SolanaTransactionVersion,
 } from '@solana/wallet-standard-features';
-import type { UiWalletAccount } from '@wallet-standard/react';
+import { type UiWalletAccount, useWallets } from '@wallet-standard/react';
 import { getWalletAccountFeature } from '@wallet-standard/ui';
 import { useMemo } from 'react';
 
@@ -37,14 +37,18 @@ export function getWalletUiAccountTransactionVersions(account: UiWalletAccount):
 }
 
 /**
- * React hook variant of {@link getWalletUiAccountTransactionVersions}. The result is memoized per account handle, and
- * wallet-standard hands out a new handle whenever a wallet's features change, so it stays current when a wallet
- * updates its advertised versions after connecting.
+ * React hook variant of {@link getWalletUiAccountTransactionVersions}.
+ *
+ * The versions live on the wallet's feature, not on the account, and a wallet can change them after connecting (the
+ * Mobile Wallet Adapter wallet does, once it learns what the connected wallet app supports). The hook therefore
+ * re-reads the feature whenever the wallet-standard wallet list changes, which is how feature changes reach React,
+ * and not only when the account handle changes.
  */
 export function useWalletUiTransactionVersions({
     account,
 }: {
     account: UiWalletAccount;
 }): readonly SolanaTransactionVersion[] {
-    return useMemo(() => getWalletUiAccountTransactionVersions(account), [account]);
+    const wallets = useWallets();
+    return useMemo(() => getWalletUiAccountTransactionVersions(account), [account, wallets]);
 }

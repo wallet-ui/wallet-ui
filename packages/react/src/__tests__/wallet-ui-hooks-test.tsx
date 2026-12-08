@@ -19,6 +19,7 @@ const mockUseBaseDropdown = vi.fn();
 const mockUseConnect = vi.fn();
 const mockUseDisconnect = vi.fn();
 const mockUseWalletAccountTransactionSendingSigner = vi.fn();
+const mockUseWallets = vi.fn((): readonly unknown[] => []);
 const mockUseWalletUi = vi.fn();
 const mockUseWalletUiAccount = vi.fn();
 const mockGetWalletAccountFeature = vi.fn((_account?: unknown, _featureName?: unknown) => ({}));
@@ -49,6 +50,7 @@ vi.mock('@solana/react', () => ({
 vi.mock('@wallet-standard/react', () => ({
     useConnect: (...args: unknown[]) => mockUseConnect(...args),
     useDisconnect: (...args: unknown[]) => mockUseDisconnect(...args),
+    useWallets: () => mockUseWallets(),
 }));
 
 vi.mock('@wallet-standard/ui', () => ({
@@ -360,7 +362,14 @@ describe('getWalletUiAccountTransactionVersions', () => {
 });
 
 describe('useWalletUiTransactionVersions', () => {
-    it('memoizes the versions for a stable account handle', () => {
+    const wallets = [{ name: 'Seeker' }];
+
+    afterEach(() => {
+        mockUseWallets.mockReset();
+        mockUseWallets.mockReturnValue([]);
+    });
+
+    it('memoizes the versions while the account handle and wallet list are stable', () => {
         expect.assertions(3);
 
         const account = createUiWalletAccountWithFeatures({
@@ -368,6 +377,7 @@ describe('useWalletUiTransactionVersions', () => {
             features: [SolanaSignAndSendTransaction],
         });
         mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0, 1] });
+        mockUseWallets.mockReturnValue(wallets);
 
         const hook = renderHook(() => useWalletUiTransactionVersions({ account }));
         const first = getHookResult(hook.result);
@@ -377,6 +387,30 @@ describe('useWalletUiTransactionVersions', () => {
         expect(first).toEqual(['legacy', 0, 1]);
         expect(getHookResult(hook.result)).toBe(first);
         expect(mockGetWalletAccountFeature).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-reads the feature when the wallet list changes but the account handle stays the same', () => {
+        expect.assertions(3);
+
+        // The MWA wallet starts out advertising legacy and v0, and adds v1 once it learns the connected wallet app
+        // supports it. The account handle survives that change; the wallet list does not.
+        const account = createUiWalletAccountWithFeatures({
+            address: 'seeker-1',
+            features: [SolanaSignAndSendTransaction],
+        });
+        mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0] });
+        mockUseWallets.mockReturnValue(wallets);
+
+        const hook = renderHook(() => useWalletUiTransactionVersions({ account }));
+
+        expect(getHookResult(hook.result)).toEqual(['legacy', 0]);
+
+        mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0, 1] });
+        mockUseWallets.mockReturnValue([{ name: 'Seeker' }]);
+        hook.rerenderHook(() => useWalletUiTransactionVersions({ account }));
+
+        expect(getHookResult(hook.result)).toEqual(['legacy', 0, 1]);
+        expect(mockGetWalletAccountFeature).toHaveBeenCalledTimes(2);
     });
 });
 

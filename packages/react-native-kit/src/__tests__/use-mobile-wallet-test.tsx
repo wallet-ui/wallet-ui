@@ -60,8 +60,8 @@ vi.mock('@solana/kit', () => ({
     estimateAndSetResourceLimitsFactory:
         (estimate: (message: object, config?: unknown) => Promise<object>) =>
         async (transactionMessage: object, config?: unknown) => ({
-            estimatedResourceLimits: await estimate(transactionMessage, config),
-            transactionMessage,
+            ...transactionMessage,
+            resourceLimits: await estimate(transactionMessage, config),
         }),
     estimateResourceLimitsFactory: () => mockEstimateResourceLimits,
     getBase58Decoder: () => ({
@@ -365,11 +365,30 @@ describe('useMobileWallet', () => {
         expect(mockCreateTransactionMessage).toHaveBeenCalledWith({ version: 1 });
         expect(mockSetTransactionMessageComputeUnitLimit).not.toHaveBeenCalled();
         expect(mockEstimateResourceLimits).toHaveBeenCalledTimes(1);
-        expect(mockSignAndSendTransactionMessageWithSigners).toHaveBeenCalledWith({
-            // The 1,000 CU estimate gets the minimum 300 CU buffer; the data size limit is passed through.
-            estimatedResourceLimits: { computeUnitLimit: 1_300, loadedAccountsDataSizeLimit: 4_096 },
-            transactionMessage: expect.objectContaining({ blockhash: expect.anything() }),
-        });
+        expect(mockSignAndSendTransactionMessageWithSigners).toHaveBeenCalledWith(
+            expect.objectContaining({
+                blockhash: expect.anything(),
+                // The 1,000 CU estimate gets the minimum 300 CU buffer; the data size limit is passed through.
+                resourceLimits: { computeUnitLimit: 1_300, loadedAccountsDataSizeLimit: 4_096 },
+            }),
+        );
+    });
+
+    it('re-applies an explicit limit that Kit would treat as unset after estimating the other one', async () => {
+        expect.assertions(3);
+        const instructions = [{ id: 'instruction' }] as never[];
+        const { mobileWallet } = useMobileWalletTestHarness();
+        mockEstimateResourceLimits.mockResolvedValue({ computeUnitLimit: 1_000, loadedAccountsDataSizeLimit: 4_096 });
+
+        // 1,400,000 is the runtime maximum, which Kit's estimator reads as "no explicit limit" and would replace.
+        await mobileWallet.sendTransactions(instructions, { computeUnitLimit: 1_400_000, version: 1 });
+
+        expect(mockEstimateResourceLimits).toHaveBeenCalledTimes(1);
+        expect(mockSetTransactionMessageComputeUnitLimit).toHaveBeenCalledTimes(2);
+        expect(mockSetTransactionMessageComputeUnitLimit).toHaveBeenLastCalledWith(
+            1_400_000,
+            expect.objectContaining({ resourceLimits: expect.anything() }),
+        );
     });
 
     it('simulates a version 1 transaction when only one resource limit is given', async () => {

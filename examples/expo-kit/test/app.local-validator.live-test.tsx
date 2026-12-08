@@ -32,11 +32,14 @@ const SIGN_IN_RESULT = {
 };
 const TEST_AUTH_TOKEN = 'local-validator-auth-token';
 const TEST_WALLET_LABEL = 'Local Validator Wallet';
+/** Everything the app logged during the current test, so a timed-out wait can say what went wrong inside the app. */
+const appLogs: string[] = [];
 
 describe('expo-kit local validator integration', () => {
     beforeEach(() => {
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        vi.spyOn(console, 'log').mockImplementation(() => {});
+        appLogs.length = 0;
+        vi.spyOn(console, 'error').mockImplementation((...args) => appLogs.push(args.map(String).join(' ')));
+        vi.spyOn(console, 'log').mockImplementation((...args) => appLogs.push(args.map(String).join(' ')));
         mockTransact.mockReset();
     });
 
@@ -342,5 +345,7 @@ async function waitForCondition(condition: () => boolean, timeoutMs = 10_000) {
         await settle();
     }
 
-    throw new Error('Timed out waiting for condition');
+    throw new Error(
+        `Timed out waiting for condition. App logs:\n${appLogs.slice(-10).join('\n') || '(nothing was logged)'}`,
+    );
 }

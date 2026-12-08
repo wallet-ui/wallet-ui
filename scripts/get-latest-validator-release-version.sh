@@ -24,9 +24,7 @@ RELEASE_LINE_PREFIX="v4.4."
       exit 3
     fi
     echo "$version"
-)
-errorCode=$?
-if [ $errorCode -ne 0 ]; then
-  # Bust the cache with a timestamp if no version could be found.
-  echo $(date +%s)
-fi
+) || {
+  echo "Could not determine the latest ${RELEASE_LINE_PREFIX}x Agave release; see the error above." >&2
+  exit 1
+}

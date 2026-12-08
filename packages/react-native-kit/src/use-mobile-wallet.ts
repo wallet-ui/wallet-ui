@@ -141,8 +141,9 @@ export function useMobileWallet<TClient extends BaseClient = Client>() {
 
             const signer = getTransactionSigner(selectedAccount.address, minContextSlot);
 
-            // Applied before estimation so the simulation reflects them, and again after it: Kit treats the maximum
-            // compute unit limit and the provisory placeholder as "not set" and would otherwise replace them.
+            // Applied before estimation so Kit skips the simulation when nothing is missing, and again after it: Kit
+            // simulates with its own ceiling limits, and treats the maximum compute unit limit and the provisory
+            // placeholder as "not set", so it would otherwise replace an explicit value with the estimate.
             const applyExplicitResourceLimits = <TMessage extends TransactionMessage>(tx: TMessage): TMessage =>
                 pipe(
                     tx,

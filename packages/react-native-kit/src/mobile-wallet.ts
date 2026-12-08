@@ -31,9 +31,14 @@ export type MobileWalletConfig = Readonly<
          * estimate and set its resource limits (the compute unit limit and, for version 1 transaction messages, the
          * loaded accounts data size limit).
          *
-         * Only limits that are unset or still provisory are replaced; explicit limits are left untouched. Version 1
-         * transactions are budgeted zero compute units when they carry no compute unit limit, so leave this on when
-         * planning version 1 transactions unless every message sets its own limits.
+         * Estimation follows the same rule as `rpcTransactionPlanExecutor` from `@solana/kit-plugin-rpc`: a limit
+         * is replaced when it is unset, still the provisory placeholder, or equal to the maximum compute unit limit
+         * (1,400,000, which Kit's planners use as a placeholder too); any other explicit limit is left untouched.
+         * Version 1 transactions are budgeted zero compute units when they carry no compute unit limit, so leave
+         * this on when planning version 1 transactions unless every message sets its own limits.
+         *
+         * Requires `simulateTransaction` on `client.rpc`. Every RPC created with `createSolanaRpc` or
+         * `solanaRpcConnection` has it; the plugin throws at setup when it is missing.
          *
          * Keep this in sync with the `estimateResourceLimits` option of `rpcTransactionPlanner`.
          *
@@ -68,8 +73,17 @@ export function mobileWallet(config: MobileWalletConfig) {
         const shouldEstimateResourceLimits = config.estimateResourceLimits ?? true;
         const getComputeUnitLimitFromEstimate =
             config.getComputeUnitLimitFromEstimate ?? defaultGetComputeUnitLimitFromEstimate;
-        // Estimation simulates through `client.rpc`. Every Solana RPC serves `simulateTransaction`, so this is not
-        // part of the plugin's type requirement; a client typed with a narrower RPC API keeps working.
+        // Estimation simulates through `client.rpc`. The plugin's type only asks for `getLatestBlockhash`, so check
+        // for `simulateTransaction` at setup rather than failing on the first send. Kit RPC proxies always have it;
+        // only a hand-built RPC object can lack it.
+        if (
+            shouldEstimateResourceLimits &&
+            typeof (client.rpc as Partial<Rpc<SimulateTransactionApi>>).simulateTransaction !== 'function'
+        ) {
+            throw new Error(
+                'The mobile wallet plugin estimates resource limits by simulating transactions, but `client.rpc` has no `simulateTransaction` method. Provide an RPC that supports it, or pass `estimateResourceLimits: false`.',
+            );
+        }
         const estimateResourceLimits = estimateResourceLimitsFactory({
             rpc: client.rpc as unknown as Rpc<SimulateTransactionApi>,
         });

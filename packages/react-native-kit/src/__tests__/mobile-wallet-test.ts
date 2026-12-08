@@ -101,6 +101,18 @@ describe('mobileWallet', () => {
         );
     });
 
+    it('requires simulateTransaction on the RPC unless resource limit estimation is off', () => {
+        const store = createAuthorizationStore({ cache: createCache() });
+        const client = { rpc: { getLatestBlockhash: vi.fn() } } as unknown as ClientWithRpc<GetLatestBlockhashApi>;
+
+        expect(() => mobileWallet({ chain: CHAIN, identity: IDENTITY, store })(client)).toThrow(
+            '`client.rpc` has no `simulateTransaction` method',
+        );
+        expect(() =>
+            mobileWallet({ chain: CHAIN, estimateResourceLimits: false, identity: IDENTITY, store })(client),
+        ).not.toThrow();
+    });
+
     it('fails with an actionable error when no account is authorized', () => {
         const store = createAuthorizationStore({ cache: createCache() });
         const client = createPluginClient(store);

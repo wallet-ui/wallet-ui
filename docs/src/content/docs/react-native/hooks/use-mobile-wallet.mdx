@@ -104,6 +104,8 @@ The wallet lifecycle methods are largely shared. The main differences are the cl
     <TabItem label="Web3.js">
     	### Return value
 
+    	Version 1 transactions are not supported through this package yet: `@solana/web3.js` 1.x can decode a v1 transaction but not serialize one, so `signTransactions` and `signAndSendTransactions` only accept legacy and version 0 transactions. Use `@wallet-ui/react-native-kit` for v1.
+
     	| Name                         | Type                                                                                                                                                                                 | Description                                                 |
     	| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
     	| `chain`                      | `Chain`                                                                                                                                                                              | The blockchain chain configured in `MobileWalletProvider`.  |

@@ -14,7 +14,7 @@ This package provides Wallet UI's React Native hooks and Mobile Wallet Adapter i
 `mobileWallet()` adds three capabilities to a Kit 8 client:
 
 - A lazy `payer` backed by the currently selected Mobile Wallet Adapter account.
-- A `transactionPlanExecutor` that submits through the wallet's `signAndSendTransactions` method. Before signing, it estimates and sets any compute unit limit (and, for version 1 messages, loaded accounts data size limit) the planner left unset or provisory by simulating the message; messages with explicit limits are signed as-is. Pass `estimateResourceLimits: false` to skip that, and keep the option in sync with `rpcTransactionPlanner`.
+- A `transactionPlanExecutor` that submits through the wallet's `signAndSendTransactions` method. Before signing, it estimates and sets any compute unit limit (and, for version 1 messages, loaded accounts data size limit) the planner left unset, provisory, or at the 1,400,000 placeholder maximum by simulating the message; messages whose limits are explicit (and below that maximum) are signed as-is. Pass `estimateResourceLimits: false` to skip that, and keep the option in sync with `rpcTransactionPlanner`. Only do so if your messages set their limits themselves: a version 1 message without an explicit compute unit limit is budgeted zero compute units and fails.
 - Headless `client.wallet.connect()` and `client.wallet.disconnect()` actions.
 
 Install the Kit plugins used to build the client:

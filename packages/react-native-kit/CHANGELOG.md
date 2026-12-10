@@ -1,5 +1,14 @@
 # @wallet-ui/react-native-kit
 
+## 4.4.2
+
+### Patch Changes
+
+- [#568](https://github.com/wallet-ui/wallet-ui/pull/568) [`6545cc2`](https://github.com/wallet-ui/wallet-ui/commit/6545cc2ce4029eafbf2f71d6dd63098f4665e466) Thanks [@beeman](https://github.com/beeman)! - Fix `signMessages` listing the authorized address once per payload, which made Mobile Wallet Adapter wallets sign every message with the same account multiple times.
+
+- Updated dependencies []:
+    - @wallet-ui/core@4.4.2
+
 ## 4.4.1
 
 ### Patch Changes

@@ -165,6 +165,23 @@ describe('useMobileWallet', () => {
         expect(result).toEqual(signedMessage);
     });
 
+    it('lists the authorized address once when signing multiple messages', async () => {
+        expect.assertions(2);
+        const signedMessages = [Uint8Array.from([7, 7, 7]), Uint8Array.from([8, 8, 8])];
+        const transportWallet = createTransportWallet({
+            signMessages: vi.fn().mockResolvedValue(signedMessages),
+        });
+        const { mobileWallet } = useMobileWalletTestHarness({ transportWallet });
+
+        const result = await mobileWallet.signMessages([Uint8Array.from([1, 2, 3]), Uint8Array.from([4, 5, 6])]);
+
+        expect(transportWallet.signMessages).toHaveBeenCalledWith({
+            addresses: [FIRST_ADDRESS_BASE64],
+            payloads: [Uint8Array.from([1, 2, 3]), Uint8Array.from([4, 5, 6])],
+        });
+        expect(result).toEqual(signedMessages);
+    });
+
     it('delegates signTransactions and signAndSendTransactions through the transport wallet', async () => {
         expect.assertions(5);
         const signedTransaction = {

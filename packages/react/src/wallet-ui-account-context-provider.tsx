@@ -8,7 +8,7 @@ import {
     useWallets,
 } from '@wallet-standard/react';
 import { createStorageAccount, SolanaCluster, StorageAccount } from '@wallet-ui/core';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { WalletUiAccountContext } from './wallet-ui-account-context';
 
@@ -60,16 +60,24 @@ export function WalletUiAccountContextProvider({
         getSavedWalletAccount(wallets, accountId),
     );
 
+    // Track the latest account outside of React state so that `setAccount` can resolve functional
+    // updates and write to storage synchronously, instead of doing so inside the state updater.
+    // React may run updaters during render, and writing to storage there notifies this
+    // component's own `useStore` subscription mid-render.
+    const accountRef = useRef(account);
+    useEffect(() => {
+        accountRef.current = account;
+    }, [account]);
+
     const setAccount = useCallback(
         (setStateAction: React.SetStateAction<UiWalletAccount | undefined>) => {
-            setAccountInternal(prevAccount => {
-                wasSetterInvoked = true;
-                const nextWalletAccount =
-                    typeof setStateAction === 'function' ? setStateAction(prevAccount) : setStateAction;
-                const accountKey = nextWalletAccount ? getUiWalletAccountStorageKey(nextWalletAccount) : undefined;
-                storage.set(accountKey ? accountKey : undefined);
-                return nextWalletAccount;
-            });
+            wasSetterInvoked = true;
+            const nextWalletAccount =
+                typeof setStateAction === 'function' ? setStateAction(accountRef.current) : setStateAction;
+            accountRef.current = nextWalletAccount;
+            setAccountInternal(nextWalletAccount);
+            const accountKey = nextWalletAccount ? getUiWalletAccountStorageKey(nextWalletAccount) : undefined;
+            storage.set(accountKey ? accountKey : undefined);
         },
         [storage],
     );

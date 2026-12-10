@@ -86,7 +86,7 @@ export function useMobileWallet<TClient extends BaseClient = Client>() {
                 const authResult = await authorizeSession(wallet);
                 const payloads: Uint8Array[] = Array.isArray(message) ? message : [message];
                 const signed = await wallet.signMessages({
-                    addresses: payloads.map(() => authResult.addressBase64),
+                    addresses: [authResult.addressBase64],
                     payloads,
                 });
                 return (Array.isArray(message) ? signed : signed[0]) as K;

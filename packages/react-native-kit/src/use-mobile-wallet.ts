@@ -1,12 +1,17 @@
 import {
     Address,
     appendTransactionMessageInstructions,
+    TransactionMessage,
     createTransactionMessage,
+    estimateAndSetResourceLimitsFactory,
+    estimateResourceLimitsFactory,
     getBase58Decoder,
     Instruction,
     pipe,
+    setTransactionMessageComputeUnitLimit,
     setTransactionMessageFeePayerSigner,
     setTransactionMessageLifetimeUsingBlockhash,
+    setTransactionMessageLoadedAccountsDataSizeLimit,
     signAndSendTransactionMessageWithSigners,
     Transaction,
     TransactionSendingSigner,
@@ -19,7 +24,8 @@ import { assertValidIdentityUri } from './assert-valid-identity-uri';
 import type { BaseClient, Client } from './client';
 import { SignInOutput } from './convert-sign-in-result';
 import { MobileWalletProviderContext, type MobileWalletProviderState } from './mobile-wallet-provider';
-import { TransactionSignatures } from './types';
+import { getComputeUnitLimitFromEstimate } from './resource-limits';
+import { SendTransactionsOptions, TransactionSignatures } from './types';
 import { Account, useAuthorization } from './use-authorization';
 
 const decoder = getBase58Decoder();
@@ -123,10 +129,11 @@ export function useMobileWallet<TClient extends BaseClient = Client>() {
     );
 
     const sendTransactions = useCallback(
-        async (instructions: Instruction[]): Promise<string> => {
+        async (instructions: Instruction[], options: SendTransactionsOptions = {}): Promise<string> => {
             if (!selectedAccount) {
                 throw new Error('No account selected');
             }
+            const { computeUnitLimit, loadedAccountsDataSizeLimit, version = 0 } = options;
             const {
                 context: { slot: minContextSlot },
                 value: latestBlockhash,
@@ -134,12 +141,43 @@ export function useMobileWallet<TClient extends BaseClient = Client>() {
 
             const signer = getTransactionSigner(selectedAccount.address, minContextSlot);
 
-            const transactionMessage = pipe(
-                createTransactionMessage({ version: 0 }),
+            // Applied before estimation so Kit skips the simulation when nothing is missing, and again after it: Kit
+            // simulates with its own ceiling limits, and treats the maximum compute unit limit and the provisory
+            // placeholder as "not set", so it would otherwise replace an explicit value with the estimate.
+            const applyExplicitResourceLimits = <TMessage extends TransactionMessage>(tx: TMessage): TMessage =>
+                pipe(
+                    tx,
+                    tx =>
+                        computeUnitLimit === undefined
+                            ? tx
+                            : setTransactionMessageComputeUnitLimit(computeUnitLimit, tx),
+                    tx =>
+                        loadedAccountsDataSizeLimit === undefined
+                            ? tx
+                            : setTransactionMessageLoadedAccountsDataSizeLimit(loadedAccountsDataSizeLimit, tx),
+                );
+
+            let transactionMessage = pipe(
+                createTransactionMessage({ version }),
                 tx => appendTransactionMessageInstructions(instructions, tx),
                 tx => setTransactionMessageFeePayerSigner(signer, tx),
                 tx => setTransactionMessageLifetimeUsingBlockhash(latestBlockhash, tx),
+                applyExplicitResourceLimits,
             );
+
+            // A version 1 transaction is budgeted zero compute units unless it carries a compute unit limit, so
+            // simulate to fill in whichever resource limits the caller left out.
+            const estimateResourceLimits =
+                options.estimateResourceLimits ??
+                (version === 1 && (computeUnitLimit === undefined || loadedAccountsDataSizeLimit === undefined));
+            if (estimateResourceLimits) {
+                const estimate = estimateResourceLimitsFactory({ rpc: ctx.client.rpc });
+                const estimated = await estimateAndSetResourceLimitsFactory(async (message, config) => {
+                    const limits = await estimate(message, config);
+                    return { ...limits, computeUnitLimit: getComputeUnitLimitFromEstimate(limits.computeUnitLimit) };
+                })(transactionMessage);
+                transactionMessage = applyExplicitResourceLimits(estimated);
+            }
 
             const signatureBytes = await signAndSendTransactionMessageWithSigners(transactionMessage);
             return decoder.decode(signatureBytes);

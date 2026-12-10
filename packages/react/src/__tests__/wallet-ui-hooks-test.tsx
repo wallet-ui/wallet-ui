@@ -1,5 +1,6 @@
 import type { Mock } from 'vitest';
 
+import { SolanaSignAndSendTransaction, SolanaSignTransaction } from '@solana/wallet-standard-features';
 import { StandardConnect, StandardDisconnect } from '@wallet-standard/core';
 import type { UiWallet, UiWalletAccount } from '@wallet-standard/react';
 
@@ -8,18 +9,26 @@ import { renderHook } from '../test-renderer';
 import { createAccount, createWallet } from '../test-utils/wallet-ui-test-utils';
 import { ellipsify, useWalletUiDropdown } from '../use-wallet-ui-dropdown';
 import { useWalletUiSigner } from '../use-wallet-ui-signer';
+import {
+    getWalletUiAccountTransactionVersions,
+    useWalletUiTransactionVersions,
+} from '../use-wallet-ui-transaction-versions';
 import { useWalletUiWallet } from '../use-wallet-ui-wallet';
 
 const mockUseBaseDropdown = vi.fn();
 const mockUseConnect = vi.fn();
 const mockUseDisconnect = vi.fn();
 const mockUseWalletAccountTransactionSendingSigner = vi.fn();
+const mockUseWallets = vi.fn((): readonly unknown[] => []);
 const mockUseWalletUi = vi.fn();
 const mockUseWalletUiAccount = vi.fn();
+const mockGetWalletAccountFeature = vi.fn((_account?: unknown, _featureName?: unknown) => ({}));
 const mockGetWalletFeature = vi.fn((_wallet?: unknown, _featureName?: unknown) => ({}));
 const TEST_ICON = 'data:image/png;base64,ZmFrZQ==';
 
 afterEach(() => {
+    mockGetWalletAccountFeature.mockReset();
+    mockGetWalletAccountFeature.mockImplementation(() => ({}));
     mockGetWalletFeature.mockReset();
     mockGetWalletFeature.mockImplementation(() => ({}));
 });
@@ -41,9 +50,12 @@ vi.mock('@solana/react', () => ({
 vi.mock('@wallet-standard/react', () => ({
     useConnect: (...args: unknown[]) => mockUseConnect(...args),
     useDisconnect: (...args: unknown[]) => mockUseDisconnect(...args),
+    useWallets: () => mockUseWallets(),
 }));
 
 vi.mock('@wallet-standard/ui', () => ({
+    getWalletAccountFeature: (account: unknown, featureName: unknown) =>
+        mockGetWalletAccountFeature(account, featureName),
     getWalletFeature: (wallet: unknown, featureName: unknown) => mockGetWalletFeature(wallet, featureName),
 }));
 
@@ -314,6 +326,94 @@ describe('useWalletUiSigner', () => {
     });
 });
 
+describe('getWalletUiAccountTransactionVersions', () => {
+    it('reads the versions advertised on the sign-and-send feature', () => {
+        expect.assertions(2);
+
+        const account = createUiWalletAccountWithFeatures({
+            address: 'seeker-1',
+            features: [SolanaSignAndSendTransaction, SolanaSignTransaction],
+        });
+        mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0, 1] });
+
+        expect(getWalletUiAccountTransactionVersions(account)).toEqual(['legacy', 0, 1]);
+        expect(mockGetWalletAccountFeature).toHaveBeenCalledWith(account, SolanaSignAndSendTransaction);
+    });
+
+    it('falls back to the sign-transaction feature for wallets that only sign', () => {
+        expect.assertions(3);
+
+        const account = createUiWalletAccountWithFeatures({ address: 'ledger-1', features: [SolanaSignTransaction] });
+        mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0] });
+
+        expect(getWalletUiAccountTransactionVersions(account)).toEqual(['legacy', 0]);
+        expect(mockGetWalletAccountFeature).toHaveBeenCalledTimes(1);
+        expect(mockGetWalletAccountFeature).toHaveBeenCalledWith(account, SolanaSignTransaction);
+    });
+
+    it('returns no versions for an account without signing features', () => {
+        expect.assertions(2);
+
+        const account = createUiWalletAccountWithFeatures({ address: 'watch-1', features: [] });
+
+        expect(getWalletUiAccountTransactionVersions(account)).toEqual([]);
+        expect(mockGetWalletAccountFeature).not.toHaveBeenCalled();
+    });
+});
+
+describe('useWalletUiTransactionVersions', () => {
+    const wallets = [{ name: 'Seeker' }];
+
+    afterEach(() => {
+        mockUseWallets.mockReset();
+        mockUseWallets.mockReturnValue([]);
+    });
+
+    it('memoizes the versions while the account handle and wallet list are stable', () => {
+        expect.assertions(3);
+
+        const account = createUiWalletAccountWithFeatures({
+            address: 'seeker-1',
+            features: [SolanaSignAndSendTransaction],
+        });
+        mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0, 1] });
+        mockUseWallets.mockReturnValue(wallets);
+
+        const hook = renderHook(() => useWalletUiTransactionVersions({ account }));
+        const first = getHookResult(hook.result);
+
+        hook.rerenderHook(() => useWalletUiTransactionVersions({ account }));
+
+        expect(first).toEqual(['legacy', 0, 1]);
+        expect(getHookResult(hook.result)).toBe(first);
+        expect(mockGetWalletAccountFeature).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-reads the feature when the wallet list changes but the account handle stays the same', () => {
+        expect.assertions(3);
+
+        // The MWA wallet starts out advertising legacy and v0, and adds v1 once it learns the connected wallet app
+        // supports it. The account handle survives that change; the wallet list does not.
+        const account = createUiWalletAccountWithFeatures({
+            address: 'seeker-1',
+            features: [SolanaSignAndSendTransaction],
+        });
+        mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0] });
+        mockUseWallets.mockReturnValue(wallets);
+
+        const hook = renderHook(() => useWalletUiTransactionVersions({ account }));
+
+        expect(getHookResult(hook.result)).toEqual(['legacy', 0]);
+
+        mockGetWalletAccountFeature.mockReturnValue({ supportedTransactionVersions: ['legacy', 0, 1] });
+        mockUseWallets.mockReturnValue([{ name: 'Seeker' }]);
+        hook.rerenderHook(() => useWalletUiTransactionVersions({ account }));
+
+        expect(getHookResult(hook.result)).toEqual(['legacy', 0, 1]);
+        expect(mockGetWalletAccountFeature).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('useWalletUiWallet', () => {
     it('connects the first account and exposes the wallet loading state', async () => {
         expect.assertions(6);
@@ -433,6 +533,16 @@ function createUiWallet({
 
 function createUiWalletAccount({ address, walletName }: { address: string; walletName: string }): UiWalletAccount {
     return createAccount({ address, walletName }) as unknown as UiWalletAccount;
+}
+
+function createUiWalletAccountWithFeatures({
+    address,
+    features,
+}: {
+    address: string;
+    features: readonly string[];
+}): UiWalletAccount {
+    return { ...createAccount({ address, walletName: 'Seeker' }), features } as unknown as UiWalletAccount;
 }
 
 function getHookResult<T>(result: { __type: 'error'; current: Error } | { __type: 'result'; current?: T }): T {

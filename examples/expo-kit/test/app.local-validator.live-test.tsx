@@ -4,6 +4,7 @@ import {
     airdropFactory,
     generateKeyPairSigner,
     getAddressEncoder,
+    getTransactionEncoder,
     sendAndConfirmTransactionFactory,
     signTransaction,
 } from '@solana/kit';
@@ -20,18 +21,25 @@ const mockTransact = vi.hoisted(() => vi.fn());
     mockTransact;
 
 const AIRDROP_LAMPORTS = 2_000_000_000n;
+/** Largest wire size of a legacy or version 0 transaction; version 1 raises it to 4096 bytes. */
+const LEGACY_MAX_TRANSACTION_SIZE = 1232;
 const LOCALNET = createSolanaLocalnet({ url: 'http://127.0.0.1:8899' });
+/** Byte 0 of every version 1 transaction. Legacy and version 0 transactions start with a signature count. */
+const V1_TRANSACTION_DISCRIMINATOR = 0x81;
 const SIGN_IN_RESULT = {
     signature: 'sign-in-signature',
     signed_message: 'sign-in-message',
 };
 const TEST_AUTH_TOKEN = 'local-validator-auth-token';
 const TEST_WALLET_LABEL = 'Local Validator Wallet';
+/** Everything the app logged during the current test, so a timed-out wait can say what went wrong inside the app. */
+const appLogs: string[] = [];
 
 describe('expo-kit local validator integration', () => {
     beforeEach(() => {
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        vi.spyOn(console, 'log').mockImplementation(() => {});
+        appLogs.length = 0;
+        vi.spyOn(console, 'error').mockImplementation((...args) => appLogs.push(args.map(String).join(' ')));
+        vi.spyOn(console, 'log').mockImplementation((...args) => appLogs.push(args.map(String).join(' ')));
         mockTransact.mockReset();
     });
 
@@ -135,6 +143,15 @@ describe('expo-kit local validator integration', () => {
                 transactions: expect.any(Array),
             }),
         );
+
+        await pressButton(renderer, 'Send v1 transaction');
+        await waitForCondition(() => hasButton(renderer, 'v1 Transaction Sent!'));
+
+        expect(wallet.signAndSendTransactions).toHaveBeenCalledTimes(3);
+        const [{ transactions: v1Transactions }] = wallet.signAndSendTransactions.mock.calls[2];
+        const v1WireTransaction = getTransactionEncoder().encode(v1Transactions[0]);
+        expect(v1WireTransaction[0]).toBe(V1_TRANSACTION_DISCRIMINATOR);
+        expect(v1WireTransaction.length).toBeGreaterThan(LEGACY_MAX_TRANSACTION_SIZE);
 
         await pressButton(renderer, 'Disconnect');
         await waitForCondition(
@@ -328,5 +345,7 @@ async function waitForCondition(condition: () => boolean, timeoutMs = 10_000) {
         await settle();
     }
 
-    throw new Error('Timed out waiting for condition');
+    throw new Error(
+        `Timed out waiting for condition. App logs:\n${appLogs.slice(-10).join('\n') || '(nothing was logged)'}`,
+    );
 }

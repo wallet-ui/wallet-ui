@@ -12,7 +12,12 @@ runs:
     - name: Get Test Validator Latest Release
       id: get-test-validator-version
       shell: bash
-      run: echo "version=$(./scripts/get-latest-validator-release-version.sh)" >> $GITHUB_OUTPUT
+      env:
+        # Unauthenticated GitHub API calls share a small per-IP rate limit on hosted runners.
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        version=$(./scripts/get-latest-validator-release-version.sh)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
 
     - name: Cache Test Validator
       id: cache-test-validator
@@ -24,6 +29,8 @@ runs:
     - name: Install Test Validator
       if: steps.cache-test-validator.outputs.cache-hit != 'true'
       shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: ./scripts/setup-test-validator.sh
 
     - name: Start Test Validator
